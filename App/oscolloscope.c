@@ -317,22 +317,46 @@ static uint8_t crc8(const uint8_t* data, size_t length)
 
 static void handle_in_message()
 {
+	if (g_usb_in_len < HEADER_SIZE + CMD_LEN_SIZE + CMD_TYPE_SIZE + 1) {
+		return;
+	}
 	if (_msg_in_buf[0] != HEADER_BYTE1 || _msg_in_buf[1] != HEADER_BYTE2) {
 		return;
 	}
-	size_t offset = HEADER_SIZE;
+	const size_t len_offset = HEADER_SIZE;
+	const size_t payload_offset = len_offset + CMD_LEN_SIZE;
+	uint8_t msg_len = _msg_in_buf[len_offset];
+	if (msg_len < CMD_TYPE_SIZE ||
+		msg_len > sizeof(_msg_in_buf) - HEADER_SIZE - CMD_LEN_SIZE - 1 ||
+		g_usb_in_len != HEADER_SIZE + CMD_LEN_SIZE + msg_len + 1) {
+		return;
+	}
 
-	uint8_t msg_len = _msg_in_buf[offset];
-	offset += CMD_LEN_SIZE;
-
-	uint8_t msg_crc = _msg_in_buf[offset + msg_len];
-	uint8_t check_crc = crc8(_msg_in_buf + offset, msg_len);
+	uint8_t msg_crc = _msg_in_buf[payload_offset + msg_len];
+	uint8_t check_crc = crc8(_msg_in_buf + payload_offset, msg_len);
 	if (msg_crc != check_crc) {
 		return;
 	}
 
-	uint8_t cmd_type = _msg_in_buf[offset];
-	offset += CMD_TYPE_SIZE;
+	uint8_t cmd_type = _msg_in_buf[payload_offset];
+	size_t expected_msg_len;
+	switch (cmd_type) {
+	case CMD_TYPE_TRIGGER:
+		expected_msg_len = CMD_TYPE_SIZE + TRIGGER_MODE_SIZE + TRIGGER_VAL_SIZE;
+		break;
+	case CMD_TYPE_SAMP_RATE:
+		expected_msg_len = CMD_TYPE_SIZE + SAMP_RATE_SIZE;
+		break;
+	case CMD_TYPE_DISCONNECT:
+		expected_msg_len = CMD_TYPE_SIZE;
+		break;
+	default:
+		return;
+	}
+	if (msg_len != expected_msg_len) {
+		return;
+	}
+
 	switch (cmd_type) {
 	case CMD_TYPE_TRIGGER:
 		handle_set_trigger();
