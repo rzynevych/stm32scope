@@ -50,10 +50,6 @@ void usb_tx_init()
 
 static void copy_samples(uint16_t *src)
 {
-	if (_trg_srch_state.position != TRG_NPOS) {
-		return;
-	}
-
 	BaseType_t higherPriorityTaskWoken = pdFALSE;
 	if (_osc_state.oversamp_factor == 0) {
 		_ring_buf_pos = (_ring_buf_pos + SUBBUFFER_SIZE) % RING_BUFF_SIZE;
@@ -222,7 +218,7 @@ void main_task(void *argument)
 	{
 		_current_time = HAL_GetTick();
 
-		ulTaskNotifyTake(pdTRUE, 10); // wait for next subbuffer
+		ulTaskNotifyTake(pdTRUE, osWaitForever); // wait for next subbuffer
 		search_trigger();
 		if (_trg_srch_state.position != TRG_NPOS && _usb_connected) {
 			if (_trg_settings.mode == TRIGGER_MODE_SINGLE) {
@@ -380,8 +376,8 @@ static void handle_in_message()
 		handle_set_trigger();
 		break;
 	case CMD_TYPE_SAMP_RATE:
-		handle_set_samp_rate();
 		_usb_connected = 1;
+		handle_set_samp_rate();
 		break;
 	case CMD_TYPE_DISCONNECT:
 		_usb_connected = 0;
