@@ -8,6 +8,7 @@
 #ifndef OSCILLOSCOPE_TASKS_H_
 #define OSCILLOSCOPE_TASKS_H_
 
+void usb_tx_init();
 void main_task_init();
 void usb_in_task_init();
 

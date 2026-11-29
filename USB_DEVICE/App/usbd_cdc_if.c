@@ -109,7 +109,6 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 extern USBD_HandleTypeDef hUsbDeviceFS;
 
 /* USER CODE BEGIN EXPORTED_VARIABLES */
-volatile uint8_t g_usb_ready = 1;
 volatile uint8_t g_usb_data_received = 0;
 uint8_t *g_usb_in_buff = NULL;
 volatile uint32_t g_usb_in_len = 0;
@@ -326,8 +325,6 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
   if (g_cdc_tratsmit_cplt_callback) {
 	  g_cdc_tratsmit_cplt_callback();
   }
-
-  g_usb_ready = 1;
   /* USER CODE END 13 */
   return result;
 }

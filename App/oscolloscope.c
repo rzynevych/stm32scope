@@ -19,6 +19,7 @@ static uint16_t _ring_buf[RING_BUFF_SIZE];
 static uint8_t _data_msg_buf[DATA_MSG_SIZE];
 static uint8_t _setting_msg_buf[SETTING_MSG_BUFF_SIZE];
 static uint8_t _msg_in_buf[SETTING_MSG_BUFF_SIZE];
+static uint8_t _usb_tx_buf[DATA_MSG_SIZE];
 
 static OscilloscopeState _osc_state = {.data_length = MSG_SAMPLES_COUNT * SAMPLE_SIZE, .sampling_period_ns = 500};
 static TriggerSettings _trg_settings = {.mode = TRIGGER_MODE_AUTO, .direction = TRIGGER_DIRECTION_RISING};
@@ -32,6 +33,20 @@ static uint8_t  _usb_connected = 0;
 
 static osThreadId_t _main_task_handle;
 static osThreadId_t _usb_in_task_handle;
+static osSemaphoreId_t _usb_tx_available;
+
+static void usb_tx_complete()
+{
+	osSemaphoreRelease(_usb_tx_available);
+}
+
+void usb_tx_init()
+{
+	_usb_tx_available = osSemaphoreNew(1, 1, NULL);
+	if (_usb_tx_available != NULL) {
+		g_cdc_tratsmit_cplt_callback = usb_tx_complete;
+	}
+}
 
 static void copy_samples(uint16_t *src)
 {
@@ -77,12 +92,16 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc)
 
 uint8_t send_usb_msg(uint8_t* buf, uint16_t len)
 {
-	while (!g_usb_ready) {
-		osDelay(1);
+	if (len > sizeof(_usb_tx_buf) || _usb_tx_available == NULL || !_usb_connected ||
+		osSemaphoreAcquire(_usb_tx_available, osWaitForever) != osOK) {
+		return USBD_FAIL;
 	}
 
-	g_usb_ready = 0;
-	uint8_t ret = CDC_Transmit_FS(buf, len);
+	memcpy(_usb_tx_buf, buf, len);
+	uint8_t ret = CDC_Transmit_FS(_usb_tx_buf, len);
+	if (ret != USBD_OK) {
+		osSemaphoreRelease(_usb_tx_available);
+	}
 	return ret;
 }
 
@@ -203,7 +222,7 @@ void main_task(void *argument)
 	{
 		_current_time = HAL_GetTick();
 
-		ulTaskNotifyTake(pdTRUE, SUBBUFER_WAIT_MAX_DELAY_MS); // wait for next subbuffer
+		ulTaskNotifyTake(pdTRUE, 10); // wait for next subbuffer
 		search_trigger();
 		if (_trg_srch_state.position != TRG_NPOS && _usb_connected) {
 			if (_trg_settings.mode == TRIGGER_MODE_SINGLE) {
@@ -218,7 +237,6 @@ void main_task(void *argument)
 		}
 	}
 }
-
 
 static void handle_set_trigger()
 {
