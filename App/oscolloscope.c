@@ -113,6 +113,11 @@ static inline uint32_t subbuff_distance(uint32_t front, uint32_t back)
 
 static void search_trigger()
 {
+	if (!_usb_connected) {
+		_trg_srch_state.position = TRG_NPOS;
+		return;
+	}
+
 	if (_trg_srch_state.pause) {
 		return;
 	}
@@ -129,6 +134,7 @@ static void search_trigger()
 	}
 	if (dist > 1) {
 		_trg_srch_state.current_subbuff = (_trg_srch_state.current_subbuff + dist - 1) % SUBBUFFER_COUNT;
+		_trg_srch_state.armed = 0;
 	}
 
 	_trg_srch_state.search_start_ms = TIM5->CNT;
@@ -138,15 +144,15 @@ static void search_trigger()
 	trigger = _trg_settings;
 	taskEXIT_CRITICAL();
 
-	uint8_t  trigger_ready = 0;
 	int16_t trigger_int_val = (int32_t)trigger.direction * ADC_MAX_INT_VAL * (ADC_MID_VOLTAGE_MV + trigger.val_mv)/ADC_MAX_VOLTAGE_MV;
 	for (int i = _trg_srch_state.current_subbuff * SUBBUFFER_SIZE; i < (_trg_srch_state.current_subbuff + 1) * SUBBUFFER_SIZE; ++i) {
 		int16_t val = trigger.direction * _ring_buf[i];
 		if (val < trigger_int_val - TRG_HYST) {
-			trigger_ready = 1;
+			_trg_srch_state.armed = 1;
 		}
-		if (trigger_ready && _trg_srch_state.position == TRG_NPOS && val > trigger_int_val + TRG_HYST) {
+		if (_trg_srch_state.armed && val > trigger_int_val + TRG_HYST) {
 			_trg_srch_state.position = i;
+			_trg_srch_state.armed = 0;
 			break;
 		}
 	}
@@ -216,11 +222,11 @@ void main_task(void *argument)
 	uint32_t last_blink_time = 0;
 	for(;;)
 	{
-		_current_time = HAL_GetTick();
 
 		ulTaskNotifyTake(pdTRUE, osWaitForever); // wait for next subbuffer
+		_current_time = HAL_GetTick();
 		search_trigger();
-		if (_trg_srch_state.position != TRG_NPOS && _usb_connected) {
+		if (_trg_srch_state.position != TRG_NPOS) {
 			if (_trg_settings.mode == TRIGGER_MODE_SINGLE) {
 				_trg_srch_state.pause = 1;
 			}
@@ -250,6 +256,7 @@ static void handle_set_trigger()
 	_trg_settings.direction = trigger_direction;
 	_trg_settings.val_mv = trigger_val * ATTENUATION_FACTOR;
 	_trg_srch_state.pause = 0;
+	_trg_srch_state.armed = 0;
 	taskEXIT_CRITICAL();
 
 	offset = HEADER_SIZE;
@@ -299,6 +306,9 @@ static void handle_set_samp_rate()
 	_ring_buf_pos = 0;
 	_osc_state.oversamp_factor = oversamp_fact;
 	_osc_state.sampling_period_ns = sampling_period_ns;
+	_trg_srch_state.current_subbuff = 0;
+	_trg_srch_state.pause = 0;
+	_trg_srch_state.armed = 0;
 	taskEXIT_CRITICAL();
 
 	__HAL_TIM_SET_COUNTER(&htim2, 0);

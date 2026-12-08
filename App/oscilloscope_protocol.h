@@ -122,6 +122,7 @@ typedef struct {
 	uint32_t search_start_ms;
 	uint32_t search_time_ms;
 	uint8_t  pause;
+	uint8_t  armed;
 } TriggerSearchState;
 
 #endif /* OSCILLOSCOPE_PROTOCOL_H_ */
