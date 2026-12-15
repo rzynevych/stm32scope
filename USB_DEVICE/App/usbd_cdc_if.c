@@ -22,6 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include "oscilloscope_usb.h"
 
 /* USER CODE END INCLUDE */
 
@@ -109,9 +110,6 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 extern USBD_HandleTypeDef hUsbDeviceFS;
 
 /* USER CODE BEGIN EXPORTED_VARIABLES */
-volatile uint8_t g_usb_data_received = 0;
-uint8_t *g_usb_in_buff = NULL;
-volatile uint32_t g_usb_in_len = 0;
 void (*g_cdc_tratsmit_cplt_callback)(void) = NULL;
 /* USER CODE END EXPORTED_VARIABLES */
 
@@ -265,10 +263,8 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
 
-	if (g_usb_in_buff && !g_usb_data_received) {
-		memcpy(g_usb_in_buff, Buf, *Len);
-		g_usb_in_len = *Len;
-		g_usb_data_received = 1;
+	if (*Len > 0) {
+		usb_transport_rx_data_from_isr(Buf, *Len);
 	}
 
 	USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);

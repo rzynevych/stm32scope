@@ -5,21 +5,20 @@
  *      Author: Ruslan Zynevych
  */
 
-#include "oscilloscope_protocol.h"
-
 #include "main.h"
 #include "cmsis_os.h"
+#include "oscilloscope_protocol.h"
+#include "oscilloscope_tasks.h"
+#include "oscilloscope_usb.h"
 #include "adc.h"
 #include "tim.h"
-#include "usb_device.h"
-#include "usbd_cdc_if.h"
+
+#include <string.h>
 
 static uint16_t _adc_buf[ADC_BUF_SIZE];
 static uint16_t _ring_buf[RING_BUFF_SIZE];
 static uint8_t _data_msg_buf[DATA_MSG_SIZE];
-static uint8_t _setting_msg_buf[SETTING_MSG_BUFF_SIZE];
-static uint8_t _msg_in_buf[SETTING_MSG_BUFF_SIZE];
-static uint8_t _usb_tx_buf[DATA_MSG_SIZE];
+static uint8_t _setting_msg_buf[SAMP_PERIOD_MSG_SIZE] = {HEADER_BYTE1, HEADER_BYTE2};
 
 static OscilloscopeState _osc_state = {.data_length = MSG_SAMPLES_COUNT * SAMPLE_SIZE, .sampling_period_ns = 500};
 static TriggerSettings _trg_settings = {.mode = TRIGGER_MODE_AUTO, .direction = TRIGGER_DIRECTION_RISING};
@@ -32,19 +31,11 @@ static uint32_t _current_time = 0;
 static uint8_t  _usb_connected = 0;
 
 static osThreadId_t _main_task_handle;
-static osThreadId_t _usb_in_task_handle;
-static osSemaphoreId_t _usb_tx_available;
 
-static void usb_tx_complete()
+static void send_usb_msg(const uint8_t *data, uint16_t length)
 {
-	osSemaphoreRelease(_usb_tx_available);
-}
-
-void usb_tx_init()
-{
-	_usb_tx_available = osSemaphoreNew(1, 1, NULL);
-	if (_usb_tx_available != NULL) {
-		g_cdc_tratsmit_cplt_callback = usb_tx_complete;
+	if (_usb_connected) {
+		(void)usb_transport_send(data, length);
 	}
 }
 
@@ -84,21 +75,6 @@ void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef* hadc)
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc)
 {
 	copy_samples(_adc_buf + SUBBUFFER_SIZE);
-}
-
-uint8_t send_usb_msg(uint8_t* buf, uint16_t len)
-{
-	if (len > sizeof(_usb_tx_buf) || _usb_tx_available == NULL || !_usb_connected ||
-		osSemaphoreAcquire(_usb_tx_available, osWaitForever) != osOK) {
-		return USBD_FAIL;
-	}
-
-	memcpy(_usb_tx_buf, buf, len);
-	uint8_t ret = CDC_Transmit_FS(_usb_tx_buf, len);
-	if (ret != USBD_OK) {
-		osSemaphoreRelease(_usb_tx_available);
-	}
-	return ret;
 }
 
 // Calculate distance between subbuffers
@@ -240,16 +216,16 @@ void main_task(void *argument)
 	}
 }
 
-static void handle_set_trigger()
+static void handle_set_trigger(const uint8_t *command)
 {
 	size_t offset = CMD_START_POS;
 	int16_t trigger_val;
 	uint8_t trigger_mode;
 	int8_t	trigger_direction;
-	trigger_mode = _msg_in_buf[offset] & TRIGGER_MODE_MASK;
-	trigger_direction = ((_msg_in_buf[offset] & 0x80) >> TRIGGER_DIRECTION_BIT_POS) ? TRIGGER_DIRECTION_FALLING : TRIGGER_DIRECTION_RISING;
+	trigger_mode = command[offset] & TRIGGER_MODE_MASK;
+	trigger_direction = ((command[offset] & 0x80) >> TRIGGER_DIRECTION_BIT_POS) ? TRIGGER_DIRECTION_FALLING : TRIGGER_DIRECTION_RISING;
 	offset += TRIGGER_MODE_SIZE;
-	memcpy(&trigger_val, _msg_in_buf + offset, TRIGGER_VAL_SIZE);
+	memcpy(&trigger_val, command + offset, TRIGGER_VAL_SIZE);
 
 	taskENTER_CRITICAL(); // for thread safe settings update
 	_trg_settings.mode = trigger_mode;
@@ -268,10 +244,10 @@ static void handle_set_trigger()
 	send_usb_msg((uint8_t*)_setting_msg_buf, TRIGGER_MSG_SIZE);
 }
 
-static void handle_set_samp_rate()
+static void handle_set_samp_rate(const uint8_t *command)
 {
 	size_t offset = CMD_START_POS;
-	uint8_t samp_rate = _msg_in_buf[offset];
+	uint8_t samp_rate = command[offset];
 	uint32_t adc_timer_period;
 	uint32_t sampling_period_ns;
 	uint32_t oversamp_fact;
@@ -324,89 +300,34 @@ static void handle_set_samp_rate()
 	send_usb_msg((uint8_t*)_setting_msg_buf, SAMP_PERIOD_MSG_SIZE);
 }
 
-static uint8_t crc8(const uint8_t* data, size_t length)
+void command_handle_frame(const uint8_t *command)
 {
-    uint8_t crc = 0x00;
-    for (size_t i = 0; i < length; ++i) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; ++bit) {
-            if (crc & 0x80)
-                crc = (crc << 1) ^ 0x07;
-            else
-                crc <<= 1;
-        }
-    }
-    return crc;
-}
+	const size_t payload_offset = HEADER_SIZE + CMD_LEN_SIZE;
+	uint8_t msg_len = command[HEADER_SIZE];
 
-static void handle_in_message()
-{
-	if (g_usb_in_len < HEADER_SIZE + CMD_LEN_SIZE + CMD_TYPE_SIZE + 1) {
-		return;
-	}
-	if (_msg_in_buf[0] != HEADER_BYTE1 || _msg_in_buf[1] != HEADER_BYTE2) {
-		return;
-	}
-	const size_t len_offset = HEADER_SIZE;
-	const size_t payload_offset = len_offset + CMD_LEN_SIZE;
-	uint8_t msg_len = _msg_in_buf[len_offset];
-	if (msg_len < CMD_TYPE_SIZE ||
-		msg_len > sizeof(_msg_in_buf) - HEADER_SIZE - CMD_LEN_SIZE - 1 ||
-		g_usb_in_len != HEADER_SIZE + CMD_LEN_SIZE + msg_len + 1) {
-		return;
-	}
-
-	uint8_t msg_crc = _msg_in_buf[payload_offset + msg_len];
-	uint8_t check_crc = crc8(_msg_in_buf + payload_offset, msg_len);
-	if (msg_crc != check_crc) {
-		return;
-	}
-
-	uint8_t cmd_type = _msg_in_buf[payload_offset];
-	size_t expected_msg_len;
+	uint8_t cmd_type = command[payload_offset];
 	switch (cmd_type) {
 	case CMD_TYPE_TRIGGER:
-		expected_msg_len = CMD_TYPE_SIZE + TRIGGER_MODE_SIZE + TRIGGER_VAL_SIZE;
+		if (msg_len != CMD_TYPE_SIZE + TRIGGER_MODE_SIZE + TRIGGER_VAL_SIZE) {
+			return;
+		}
+		handle_set_trigger(command);
 		break;
 	case CMD_TYPE_SAMP_RATE:
-		expected_msg_len = CMD_TYPE_SIZE + SAMP_RATE_SIZE;
+		if (msg_len != CMD_TYPE_SIZE + SAMP_RATE_SIZE) {
+			return;
+		}
+		_usb_connected = 1;
+		handle_set_samp_rate(command);
 		break;
 	case CMD_TYPE_DISCONNECT:
-		expected_msg_len = CMD_TYPE_SIZE;
+		if (msg_len != CMD_TYPE_SIZE) {
+			return;
+		}
+		_usb_connected = 0;
 		break;
 	default:
 		return;
-	}
-	if (msg_len != expected_msg_len) {
-		return;
-	}
-
-	switch (cmd_type) {
-	case CMD_TYPE_TRIGGER:
-		handle_set_trigger();
-		break;
-	case CMD_TYPE_SAMP_RATE:
-		_usb_connected = 1;
-		handle_set_samp_rate();
-		break;
-	case CMD_TYPE_DISCONNECT:
-		_usb_connected = 0;
-		break;
-	}
-}
-
-void usb_in_task(void *argument)
-{
-	g_usb_in_buff = _msg_in_buf;
-	_setting_msg_buf[0] = HEADER_BYTE1;
-	_setting_msg_buf[1] = HEADER_BYTE2;
-	for(;;)
-	{
-		if (g_usb_data_received) {
-			handle_in_message();
-			g_usb_data_received = 0;
-		}
-		osDelay(1);
 	}
 }
 
@@ -419,15 +340,4 @@ void main_task_init()
 	};
 
 	_main_task_handle = osThreadNew(main_task, NULL, &main_task_attributes);
-}
-
-void usb_in_task_init()
-{
-	const osThreadAttr_t usb_in_task_attributes = {
-		.name = "usb_in_task",
-		.stack_size = 128 * 4,
-		.priority = (osPriority_t) osPriorityNormal,
-	};
-
-	_usb_in_task_handle = osThreadNew(usb_in_task, NULL, &usb_in_task_attributes);
 }

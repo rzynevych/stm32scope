@@ -8,8 +8,10 @@
 #ifndef OSCILLOSCOPE_TASKS_H_
 #define OSCILLOSCOPE_TASKS_H_
 
-void usb_tx_init();
+#include <stddef.h>
+#include <stdint.h>
+
 void main_task_init();
-void usb_in_task_init();
+void command_handle_frame(const uint8_t *command);
 
 #endif /* OSCILLOSCOPE_TASKS_H_ */

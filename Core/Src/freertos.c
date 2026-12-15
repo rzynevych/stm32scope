@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 
 #include "oscilloscope_tasks.h"
+#include "oscilloscope_usb.h"
 
 /* USER CODE END Includes */
 
@@ -83,7 +84,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_SEMAPHORES */
   /* add semaphores, ... */
-	usb_tx_init();
+	usb_transport_init();
   /* USER CODE END RTOS_SEMAPHORES */
 
   /* USER CODE BEGIN RTOS_TIMERS */
@@ -100,7 +101,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   main_task_init();
-  usb_in_task_init();
+  usb_transport_rx_task_init(command_handle_frame);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
