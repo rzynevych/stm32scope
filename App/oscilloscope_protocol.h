@@ -57,7 +57,7 @@
 #define AUTO_TRIGGER_PERIOD_MS 100
 
 #define USB_CONNECT_DELAY_MS 1000
-#define LED_BLINK_PERIOD_MS 200
+#define LED_BLINK_PERIOD_MS 100
 
 enum MsgType {
 	MSG_TYPE_DATA,
@@ -105,7 +105,6 @@ enum OversamplingFactor {
 
 typedef struct {
 	uint32_t sampling_period_ns;
-	uint32_t oversamp_factor;
 	uint16_t data_length;
 	uint8_t  data_msg_seq;
 } OscilloscopeState;
@@ -117,7 +116,6 @@ typedef struct {
 } TriggerSettings;
 
 typedef struct {
-	uint32_t current_subbuff;
 	uint32_t position;
 	uint32_t last_trg_time;
 	uint32_t search_start_ms;
