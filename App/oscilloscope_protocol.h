@@ -90,10 +90,8 @@ enum SampleRateVal {
 };
 
 enum SampleRateTimerPeriod {
-	SR_PERIOD_2MSPS = 32,
-	SR_PERIOD_1MSPS = 64,
-	SR_PERIOD_100KSPS = 64,
-	SR_PERIOD_10KSPS = 64
+	SR_PERIOD_2MSPS = 36,
+	SR_PERIOD_1MSPS = 72
 };
 
 enum OversamplingFactor {

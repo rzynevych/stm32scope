@@ -74,6 +74,7 @@ static void search_trigger()
 		if (_trg_srch_state.armed && val > trigger_int_val + TRG_HYST) {
 			_trg_srch_state.position = subbuffer_start_index + i;
 			_trg_srch_state.armed = 0;
+			_trg_srch_state.last_trg_time = _current_time;
 			break;
 		}
 	}
@@ -95,7 +96,6 @@ static void send_data()
 //	_trg_srch_state.search_time_ms = TIM5->CNT - _trg_srch_state.search_start_ms;
 	memcpy(_data_msg_buf + HEADER_SIZE + MSG_TYPE_SIZE + SEQ_SIZE + DATA_LENGTH_SIZE, &_trg_srch_state.search_time_ms, TRIGGER_SEARCH_TIME_SIZE);
 	_trg_srch_state.position = TRG_NPOS;
-	_trg_srch_state.last_trg_time = _current_time;
 	send_usb_msg((uint8_t*)_data_msg_buf, DATA_MSG_SIZE);
 }
 

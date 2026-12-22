@@ -106,12 +106,12 @@ bool acquisition_set_sample_rate(uint8_t sample_rate, uint32_t *sampling_period_
 		period_ns = 1000;
 		break;
 	case SR_100KSPS:
-		adc_timer_period = SR_PERIOD_100KSPS;
+		adc_timer_period = SR_PERIOD_1MSPS;
 		oversamp_factor = OVS_FACT_100KSPS;
 		period_ns = 10000;
 		break;
 	case SR_10KSPS:
-		adc_timer_period = SR_PERIOD_10KSPS;
+		adc_timer_period = SR_PERIOD_1MSPS;
 		oversamp_factor = OVS_FACT_10KSPS;
 		period_ns = 100000;
 		break;
