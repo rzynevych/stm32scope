@@ -88,7 +88,10 @@ static void search_trigger()
 static void send_data()
 {
 	uint32_t capture_start = (_trg_srch_state.position + RING_BUFF_SIZE - SUBBUFFER_SIZE) % RING_BUFF_SIZE;
+
+	taskENTER_CRITICAL(); // Defer ring-writing callbacks until the snapshot is complete
 	acquisition_copy_ring_samples(capture_start, _data_msg_buf + DATA_MSG_HEADER_FULL_SIZE, MSG_SAMPLES_COUNT);
+	taskEXIT_CRITICAL();
 
 	_data_msg_buf[HEADER_SIZE + MSG_TYPE_SIZE] = _osc_state.data_msg_seq;
 	_osc_state.data_msg_seq++;
