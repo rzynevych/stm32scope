@@ -65,13 +65,14 @@ static void search_trigger()
 	trigger = _trg_settings;
 	taskEXIT_CRITICAL();
 
-	int16_t trigger_int_val = (int32_t)trigger.direction * ADC_MAX_INT_VAL * (ADC_MID_VOLTAGE_MV + trigger.val_mv)/ADC_MAX_VOLTAGE_MV;
+	/* Negating falling-edge samples lets both directions use the same low-to-high hysteresis test. */
+	int16_t trg_signed_adc_val = (int32_t)trigger.direction * ADC_MAX_INT_VAL * (ADC_MID_VOLTAGE_MV + trigger.val_mv)/ADC_MAX_VOLTAGE_MV;
 	for (uint32_t i = 0; i < SUBBUFFER_SIZE; ++i) {
 		int16_t val = trigger.direction * subbuffer[i];
-		if (val < trigger_int_val - TRG_HYST) {
+		if (val < trg_signed_adc_val - TRG_HYST) {
 			_trg_srch_state.armed = 1;
 		}
-		if (_trg_srch_state.armed && val > trigger_int_val + TRG_HYST) {
+		if (_trg_srch_state.armed && val > trg_signed_adc_val + TRG_HYST) {
 			_trg_srch_state.position = subbuffer_start_index + i;
 			_trg_srch_state.armed = 0;
 			_trg_srch_state.last_trg_time = _current_time;
@@ -87,6 +88,7 @@ static void search_trigger()
 
 static void send_data()
 {
+	/* Include one subbuffer before the trigger point, then copy a stable ring snapshot. */
 	uint32_t capture_start = (_trg_srch_state.position + RING_BUFF_SIZE - SUBBUFFER_SIZE) % RING_BUFF_SIZE;
 
 	taskENTER_CRITICAL(); // Defer ring-writing callbacks until the snapshot is complete
@@ -97,14 +99,14 @@ static void send_data()
 	_osc_state.data_msg_seq++;
 
 //	_trg_srch_state.search_time_ms = TIM5->CNT - _trg_srch_state.search_start_ms;
-	memcpy(_data_msg_buf + HEADER_SIZE + MSG_TYPE_SIZE + SEQ_SIZE + DATA_LENGTH_SIZE, &_trg_srch_state.search_time_ms, TRIGGER_SEARCH_TIME_SIZE);
+	memcpy(_data_msg_buf + HEADER_SIZE + MSG_TYPE_SIZE + SEQ_SIZE + DATA_LENGTH_SIZE, &_trg_srch_state.search_time_ms, sizeof(uint32_t));
 	_trg_srch_state.position = TRG_NPOS;
 	send_usb_msg((uint8_t*)_data_msg_buf, DATA_MSG_SIZE);
 }
 
 void main_task(void *argument)
 {
-	// Start ADC DMA and sampling timer
+	// Start ADC, DMA and sampling timer
 	acquisition_start();
 	HAL_TIM_Base_Start(&htim5);
 
@@ -129,6 +131,7 @@ void main_task(void *argument)
 		search_trigger();
 		if (_trg_srch_state.position != TRG_NPOS) {
 			if (_trg_settings.mode == TRIGGER_MODE_SINGLE) {
+				/* A single capture stays paused until a command resumes search. */
 				_trg_srch_state.pause = 1;
 			}
 			send_data();

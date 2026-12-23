@@ -10,7 +10,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Call from the task that should receive notifications for completed subbuffers. */
 void acquisition_start(void);
 
 /* Stops TIM2 and configures the rate. Resume sampling after resetting app state. */

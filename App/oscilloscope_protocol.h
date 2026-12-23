@@ -10,13 +10,14 @@
 
 #include <stdint.h>
 
+/* Data messages carry metadata followed by 1,000 16-bit ADC samples. */
 #define HEADER_SIZE 2
 #define FOOTER_SIZE 2
 #define MSG_TYPE_SIZE 1
 #define SEQ_SIZE 1
 #define DATA_LENGTH_SIZE 2
-#define TRIGGER_SEARCH_TIME_SIZE 4 // for debug
-#define METADATA_SIZE (SEQ_SIZE + DATA_LENGTH_SIZE + TRIGGER_SEARCH_TIME_SIZE)
+#define DEBUG_FIELD_SIZE 4
+#define METADATA_SIZE (SEQ_SIZE + DATA_LENGTH_SIZE + DEBUG_FIELD_SIZE)
 #define MSG_SAMPLES_COUNT 1000
 #define SAMPLE_SIZE 2
 #define DATA_MSG_HEADER_FULL_SIZE (HEADER_SIZE + MSG_TYPE_SIZE + METADATA_SIZE)
@@ -42,6 +43,8 @@
 
 #define CMD_MAX_PAYLOAD_SIZE (TRIGGER_MODE_SIZE + TRIGGER_VAL_SIZE)
 
+/* Command length and CRC both cover the command type plus its payload. */
+/* Data messages use header and footer markers; command frames use a length and CRC. */
 #define HEADER_BYTE1 0xAA
 #define HEADER_BYTE2 0xBB
 #define FOOTER_BYTE1 0xCC

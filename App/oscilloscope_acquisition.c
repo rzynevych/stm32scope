@@ -35,11 +35,13 @@ static inline uint32_t subbuffer_distance(uint32_t front, uint32_t back)
 	return distance;
 }
 
+/* Each DMA callback supplies half a DMA buffer; averaging may combine several callbacks into one subbuffer. */
 static void copy_samples_from_dma(uint16_t *src)
 {
 	BaseType_t higherPriorityTaskWoken = pdFALSE;
 	uint32_t oversamp_factor = _oversamp_factor;
 
+	/* A zero factor preserves every ADC sample; a nonzero factor averages groups before storing them. */
 	if (oversamp_factor == 0) {
 		_ring_buf_pos = (_ring_buf_pos + SUBBUFFER_SIZE) % RING_BUFF_SIZE;
 		memcpy(_ring_buf + _ring_buf_pos, src, SUBBUFFER_SIZE * sizeof(uint16_t));
@@ -106,11 +108,13 @@ bool acquisition_set_sample_rate(uint8_t sample_rate, uint32_t *sampling_period_
 		period_ns = 1000;
 		break;
 	case SR_100KSPS:
+		/* Keep ADC conversions at 1 MSa/s and average groups of ten in software. */
 		adc_timer_period = SR_PERIOD_1MSPS;
 		oversamp_factor = OVS_FACT_100KSPS;
 		period_ns = 10000;
 		break;
 	case SR_10KSPS:
+		/* Keep ADC conversions at 1 MSa/s and average groups of one hundred in software. */
 		adc_timer_period = SR_PERIOD_1MSPS;
 		oversamp_factor = OVS_FACT_10KSPS;
 		period_ns = 100000;
@@ -158,6 +162,7 @@ bool acquisition_next_subbuffer(const uint16_t **samples,
 
 	*skipped_old_subbuffers = distance > 1;
 	if (*skipped_old_subbuffers) {
+		/* The consumer fell behind; resume at the block before last_written_subbuff. */
 		_current_subbuff = (_current_subbuff + distance - 1) % SUBBUFFER_COUNT;
 	}
 

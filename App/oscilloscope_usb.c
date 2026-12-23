@@ -22,6 +22,7 @@ static volatile uint32_t _rx_dropped_bytes;
 
 static void tx_complete(void)
 {
+	/* The CDC completion callback releases the buffer for the next serialized send. */
 	osSemaphoreRelease(_tx_available);
 }
 
@@ -86,6 +87,7 @@ static void usb_rx_task(void *argument)
 		_rx_overflowed = pdFALSE;
 		taskEXIT_CRITICAL();
 		if (overflowed) {
+			/* Dropped stream bytes may have split a frame; discard parser state before continuing. */
 			command_parser_reset();
 		}
 		command_parser_feed(_rx_chunk, received);

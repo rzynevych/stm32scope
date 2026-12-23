@@ -27,6 +27,7 @@ static command_frame_handler_t _frame_handler;
 
 static uint8_t crc8(const uint8_t *data, size_t length)
 {
+	/* CRC-8/ATM (polynomial 0x07), applied to the command type and payload. */
 	uint8_t crc = 0;
 	for (size_t i = 0; i < length; ++i) {
 		crc ^= data[i];
@@ -84,6 +85,7 @@ static parser_result_t parse_length(void)
 	_payload_length = _rx_buffer[HEADER_SIZE];
 	if (_payload_length < CMD_TYPE_SIZE ||
 		_payload_length > CMD_TYPE_SIZE + CMD_MAX_PAYLOAD_SIZE) {
+		/* Drop one byte and search again so a later header can resynchronize the stream. */
 		remove_rx_prefix(1);
 		reset_to_header();
 		return PARSING_ERROR;
@@ -104,6 +106,7 @@ static parser_result_t parse_frame(void)
 	uint8_t expected_crc = crc8(_rx_buffer + payload_offset, _payload_length);
 	uint8_t received_crc = _rx_buffer[frame_length - CMD_CRC_SIZE];
 	if (received_crc != expected_crc) {
+		/* The header may have been a false match; shift by one byte and scan again. */
 		remove_rx_prefix(1);
 		reset_to_header();
 		return PARSING_ERROR;
@@ -155,6 +158,7 @@ void command_parser_reset(void)
 
 void command_parser_feed(const uint8_t *data, size_t length)
 {
+	/* USB reads can end mid-frame or contain several frames, so parsing retains unconsumed bytes. */
 	while (length > 0) {
 		if (_rx_length == sizeof(_rx_buffer)) {
 			remove_rx_prefix(1);
